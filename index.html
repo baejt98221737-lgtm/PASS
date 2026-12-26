@@ -90,10 +90,21 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.classList.contains
 const bos=d=>Object.entries(db.att[d]||{}).filter(([k,v])=>k.startsWith('bo')&&v);
 function setAtt(k,v){const had=Object.keys(db.att[date]||{}).length>0;(db.att[date]=db.att[date]||{})[k]=v;save();
   if(cloud){const ref=cloud.doc('att/'+date);(had?ref.update({[k]:v}):ref.set({[k]:v})).catch(fail)}}
-async function savePng(){
-  const msg=t=>{const m=$('cmsg');if(m)m.textContent=t};
-  const rows=[{t:month+' 월말테스트'}];
-  SEX.forEach(([v,n])=>{const g=who().filter(x=>(x.sex||'')===v);if(!g.length)return;
+function attRows(kind){
+  const day=kind==='day',cur=new Date(date+'T00:00').getDay(),rec=db.att[date]||{},ds=dates();
+  const list=byCls(inCls().filter(x=>!day||x.days.includes(cur)));
+  const rows=[{t:day?`${date} (${DAYS[cur]}) 출석부`:`${month} 전체 출석부`}];
+  const cols=day?['이름','학교','출석','사유']:['이름',...ds.map(d=>+d.slice(8)+'일')];
+  [...new Set(list.map(x=>x.cls||''))].forEach(c=>{rows.push({t:c||'반 미지정'},{c:cols,head:true});
+    list.filter(x=>(x.cls||'')===c).forEach(x=>rows.push({c:day?[x.name,x.school||'-',rec[x.id]||'-',rec[x.id]&&rec[x.id]!=='출석'&&rec['m_'+x.id]||'-']:[x.name,...ds.map(d=>(db.att[d][x.id]||'·')[0])]}))});
+  if(day){if(bos(date).length){rows.push({t:'보강'});bos(date).forEach(b=>rows.push({c:[b[1]]}))}}
+  else{const bn=[...new Set(ds.flatMap(d=>bos(d).map(b=>b[1])))];
+    if(bn.length){rows.push({t:'보강'},{c:cols,head:true});bn.forEach(n=>rows.push({c:[n,...ds.map(d=>bos(d).some(b=>b[1]===n)?'보':'·')]}))}}
+  return rows}
+async function savePng(kind){
+  const msg=t=>{const m=$(kind?'amsg':'cmsg');if(m)m.textContent=t};
+  const rows=kind?attRows(kind):[{t:month+' 월말테스트'}];
+  if(!kind)SEX.forEach(([v,n])=>{const g=who().filter(x=>(x.sex||'')===v);if(!g.length)return;
     rows.push({t:n},{c:['이름','학교','반',...db.events.map(e=>e.name)],head:true});
     g.forEach(x=>rows.push({c:[x.name,x.school,x.cls,...db.events.map(e=>score(x,e))].map(y=>String(y||'-'))}))});
   const cv=document.createElement('canvas'),g=cv.getContext('2d'),font='28px system-ui,sans-serif';
@@ -103,7 +114,7 @@ async function savePng(){
   rows.forEach((r,j)=>{const y=20+j*52;
     if(r.t){g.fillStyle='#1554d1';g.fillText(r.t,20,y+26);return}
     let x=20;r.c.forEach((t,i)=>{if(r.head){g.fillStyle='#0a0a0a';g.fillRect(x,y,w[i],52)}g.strokeStyle='#9aa6bd';g.strokeRect(x,y,w[i],52);g.fillStyle=r.head?'#fff':'#0a0a0a';g.fillText(t,x+14,y+26);x+=w[i]})});
-  cv.toBlob(blob=>{const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download='월말테스트_'+month+'.png';document.body.appendChild(l);l.click();l.remove();msg('저장을 시작했어요.')},'image/png');
+  cv.toBlob(blob=>{const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download=(kind==='day'?'출석부_'+date:kind==='all'?'전체출석부_'+month:'월말테스트_'+month)+'.png';document.body.appendChild(l);l.click();l.remove();msg('저장을 시작했어요.')},'image/png');
 }
 function progress(x){return'<p><b>월말테스트 기록 변화</b></p>'+(db.events.map(e=>{
   const d=Object.keys(db.tests).filter(k=>k.endsWith('_'+x.id)&&(db.tests[k][e.id]??'')!=='').sort().map(k=>[k.slice(0,7),+db.tests[k][e.id]]);
@@ -132,10 +143,11 @@ function render(){
     for(const x of list){if((x.cls||'')!==last){last=x.cls||'';h+=head(last)}
       h+=`<div class="card"><b>${esc(x.name)}</b> <small>${esc(x.school)} ${esc(x.grade)}</small>${x.injury?`<br><small>⚠ 부상·통증: ${esc(x.injury)}</small>`:''}<div class="row st">${ST.map(y=>`<button data-a="mark" data-id="${x.id}" data-v="${y}" aria-pressed="${rec[x.id]===y}" class="${rec[x.id]===y?'on':''}">${y}</button>`).join('')}</div>${rec[x.id]&&rec[x.id]!=='출석'?`<input class="why" data-id="${x.id}" placeholder="사유 (예: 병원, 학교 행사)" value="${esc(rec['m_'+x.id])}">`:''}</div>`}
     if(!list.length)h+='<p class="card">이 요일에 나오는 학생이 없어요.</p>';
+    h+='<p><button data-a="png" data-v="day" class="on">표 저장(사진)</button> <small id="amsg"></small></p>';
     h+=`<div class="card"><b>보강 ${bos(date).length}명</b><input id="bo" list="names" placeholder="보강 온 학생 이름"><datalist id="names">${sorted().map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist><button data-a="addbo">추가</button><div class="row">${bos(date).map(([k,v])=>`<button data-a="delbo" data-id="${k}">${esc(v)} ✕</button>`).join('')}</div></div>`;
   }else if(tab==='전체 출석부'){
     const filter=chips(),list=byCls(inCls()),ds=dates();
-    h+=monthInput()+'<p></p>'+filter;
+    h+=monthInput()+'<p></p>'+filter+'<p><button data-a="png" data-v="all" class="on">표 저장(사진)</button> <small id="amsg"></small></p>';
     if(!list.length)h+='<p class="card">‘학생’ 메뉴에서 학생을 먼저 등록해 주세요.</p>';
     else{let last=null,rows='';
       for(const x of list){if((x.cls||'')!==last){last=x.cls||'';rows+=`<tr><th colspan="${ds.length+1}">${esc(last)||'반 미지정'}</th></tr>`}
@@ -203,7 +215,7 @@ document.addEventListener('click',e=>{
   if(b.id==='menu'){$('nav').hidden=false;return}
   if(a==='addbo'){const n=$('bo').value.trim();if(n)setAtt('bo'+Date.now(),n)}
   if(a==='delbo')setAtt(id,'');
-  if(a==='png'){savePng();return}
+  if(a==='png'){savePng(v);return}
   if(a==='all'){const rec=db.att[date]||{},cur=new Date(date+'T00:00').getDay(),had=Object.keys(rec).length>0,m={};
     inCls().filter(x=>x.days.includes(cur)&&!rec[x.id]).forEach(x=>m[x.id]='출석');
     if(Object.keys(m).length){db.att[date]={...rec,...m};save();if(cloud){const ref=cloud.doc('att/'+date);(had?ref.update(m):ref.set(m)).catch(fail)}}}
