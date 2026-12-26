@@ -131,6 +131,16 @@ function progress(x){return'<p><b>월말테스트 기록 변화</b></p>'+(db.eve
 document.addEventListener('change',e=>{const t=e.target;
   if(t.classList.contains('why'))setAtt('m_'+t.dataset.id,t.value.trim());
   if(t.classList.contains('goal')){const x=db.students.find(y=>y.id===sel);if(!x)return;x.goals={...x.goals,[t.dataset.id]:t.value};putStudent(x);save()}});
+function adv(x,Y=new Date().getFullYear()){
+  const n=Y-(x.year||2026);if(n<=0)return x;
+  const out={...x,year:Y};
+  if(/^\d+(세|살)?$/.test(x.age||''))out.age=String(x.age).replace(/\d+/,a=>+a+n);
+  const m=String(x.grade||'').match(/^(초|중|고)?(\D*?)([1-6])(학년)?$/);
+  if(m){const sc=x.school||'';
+    let lv=m[1]||(/(고|고등학교)$/.test(sc)||/고등/.test(m[2])?'고':/(중|중학교)$/.test(sc)||/중/.test(m[2])?'중':/(초|초등학교)$/.test(sc)||/초/.test(m[2])?'초':''),g=+m[3];
+    if(lv){for(let i=0;i<n&&lv;i++){g++;if(lv==='초'&&g>6){lv='중';g=1}else if(lv==='중'&&g>3){lv='고';g=1}else if(lv==='고'&&g>3)lv=''}
+      out.grade=lv?lv+g:'졸업·N수'}}
+  return out}
 function render(){
   $('nav').innerHTML='<button data-a="close">✕ 닫기</button>'+['요일별 출석부','학생','전체 출석부','월말테스트'].map(t=>`<button data-a="tab" data-v="${t}" class="${t===tab?'on':''}">${t==='학생'?'학생정보':t}</button>`).join('');
   let h=warn?`<p class="card">${warn}</p>`:'';
@@ -201,7 +211,7 @@ async function connect(){
     gate.hidden=!!u;app.hidden=!u;
     if(!u||started)return;started=true;
     const d=firebase.firestore();cloud=d;local=null;db={students:[],att:{},events:[],tests:{}};
-    d.collection('students').onSnapshot(q=>{db.students=q.docs.map(x=>x.data());refresh()},fail);
+    d.collection('students').onSnapshot(q=>{db.students=q.docs.map(x=>adv(x.data()));refresh()},fail);
     d.collection('att').onSnapshot(q=>{db.att={};q.docs.forEach(x=>db.att[x.id]=x.data());refresh()},fail);
     d.collection('events').onSnapshot(q=>{db.events=q.docs.map(x=>x.data()).sort((a,b)=>a.id.localeCompare(b.id));refresh()},fail);
     d.collection('tests').onSnapshot(q=>{db.tests={};q.docs.forEach(x=>db.tests[x.id]=x.data());refresh()},fail);
@@ -236,7 +246,7 @@ document.addEventListener('click',e=>{
   if(a==='mark'){const r=db.att[date]||(db.att[date]={});const had=!!db.att[date]&&Object.keys(r).length>0,val=r[id]===v?'':v;r[id]=val;save();
     if(cloud){const ref=cloud.doc('att/'+date);(had?ref.update({[id]:val}):ref.set({[id]:val})).catch(fail)}}
   if(a==='save'){
-    const s={...db.students.find(y=>y.id===edit),id:edit||'s'+Date.now(),days:[...document.querySelectorAll('.day.on')].map(x=>+x.dataset.v)};
+    const s={...db.students.find(y=>y.id===edit),id:edit||'s'+Date.now(),year:new Date().getFullYear(),days:[...document.querySelectorAll('.day.on')].map(x=>+x.dataset.v)};
     F.forEach(([k])=>s[k]=$('f_'+k).value.trim());
     if(!s.name||!s.days.length){$('msg').textContent='이름과 요일을 입력해 주세요.';return}
     const i=db.students.findIndex(x=>x.id===s.id);i<0?db.students.push(s):db.students[i]=s;edit=null;dirty=false;putStudent(s);save();
