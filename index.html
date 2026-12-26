@@ -45,7 +45,7 @@ a{color:var(--track)}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 const KEY='pass-att-v1',DAYS='일월화수목금토',ST=['출석','지각','결석','조퇴'];
-const F=[['name','이름'],['sex','성별'],['age','나이'],['cls','반'],['school','학교'],['grade','학년'],['phone','학생 연락처'],['parent','보호자 연락처'],['memo','메모']];
+const F=[['name','이름'],['sex','성별'],['age','나이'],['cls','반'],['school','학교'],['grade','학년'],['phone','학생 연락처'],['parent','보호자 연락처'],['goal','목표 대학'],['injury','부상·통증'],['memo','메모']];
 let db={students:[],att:{}},warn='';
 try{const s=null;if(s)db=JSON.parse(s)}catch(e){warn='저장된 기록을 불러오지 못했어요.'}
 db.events=db.events||[];db.tests=db.tests||{};
@@ -84,9 +84,42 @@ function testView(){
   const e=db.events.find(e=>e.id===ev);if(!e)return h;
   h+=`<p><b>기록 입력</b></p><div class="row">${db.events.map(y=>`<button data-a="ev" data-id="${y.id}" class="${y.id===ev?'on':''}">${esc(y.name)}</button>`).join('')}</div>`;
   h+=who().map(x=>`<label>${esc(x.name)} <small>${esc(x.sex)} ${esc(x.cls)}</small><input class="sc" type="number" step="any" data-id="${x.id}" value="${esc(score(x,e))}"></label>`).join('');
-  return h+`<p><b>${month} 전체 기록</b></p><div id="rec">${records()}</div>`;
+  return h+`<p><b>${month} 전체 기록</b></p><button data-a="png" class="on">표 저장(사진)</button> <small id="cmsg"></small><div id="rec">${records()}</div>`;
 }
 document.addEventListener('change',e=>{const t=e.target;if(!t.classList.contains('sc'))return;const k=month+'_'+t.dataset.id,r={...db.tests[k],[ev]:t.value};db.tests[k]=r;save();if(cloud)cloud.doc('tests/'+k).set(r).catch(fail);$('rec').innerHTML=records()});
+const bos=d=>Object.entries(db.att[d]||{}).filter(([k,v])=>k.startsWith('bo')&&v);
+function setAtt(k,v){const had=Object.keys(db.att[date]||{}).length>0;(db.att[date]=db.att[date]||{})[k]=v;save();
+  if(cloud){const ref=cloud.doc('att/'+date);(had?ref.update({[k]:v}):ref.set({[k]:v})).catch(fail)}}
+async function savePng(){
+  const msg=t=>{const m=$('cmsg');if(m)m.textContent=t};
+  const rows=[{t:month+' 월말테스트'}];
+  SEX.forEach(([v,n])=>{const g=who().filter(x=>(x.sex||'')===v);if(!g.length)return;
+    rows.push({t:n},{c:['이름','학교','반',...db.events.map(e=>e.name)],head:true});
+    g.forEach(x=>rows.push({c:[x.name,x.school,x.cls,...db.events.map(e=>score(x,e))].map(y=>String(y||'-'))}))});
+  const cv=document.createElement('canvas'),g=cv.getContext('2d'),font='28px system-ui,sans-serif';
+  g.font=font;const w=[];rows.forEach(r=>(r.c||[]).forEach((t,i)=>w[i]=Math.max(w[i]||90,g.measureText(t).width+28)));
+  const W=Math.max(500,w.reduce((x,y)=>x+y,0))+40,H=rows.length*52+40;
+  cv.width=W;cv.height=H;g.fillStyle='#fff';g.fillRect(0,0,W,H);g.font=font;g.textBaseline='middle';
+  rows.forEach((r,j)=>{const y=20+j*52;
+    if(r.t){g.fillStyle='#1554d1';g.fillText(r.t,20,y+26);return}
+    let x=20;r.c.forEach((t,i)=>{if(r.head){g.fillStyle='#0a0a0a';g.fillRect(x,y,w[i],52)}g.strokeStyle='#9aa6bd';g.strokeRect(x,y,w[i],52);g.fillStyle=r.head?'#fff':'#0a0a0a';g.fillText(t,x+14,y+26);x+=w[i]})});
+  cv.toBlob(blob=>{const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download='월말테스트_'+month+'.png';document.body.appendChild(l);l.click();l.remove();msg('저장을 시작했어요.')},'image/png');
+}
+function progress(x){return'<p><b>월말테스트 기록 변화</b></p>'+(db.events.map(e=>{
+  const d=Object.keys(db.tests).filter(k=>k.endsWith('_'+x.id)&&(db.tests[k][e.id]??'')!=='').sort().map(k=>[k.slice(0,7),+db.tests[k][e.id]]);
+  const goal=(x.goals||{})[e.id]??'',last=d.at(-1);
+  const better=n=>e.low?-n:n,fmt=n=>+Math.abs(n).toFixed(2);
+  let info='기록 없음',svg='';
+  if(last){info=`최근 <b>${last[1]}</b>`;
+    if(d.length>1){const df=last[1]-d.at(-2)[1];info+=df?` · 지난 기록보다 ${fmt(df)} ${better(df)>0?'향상':'하락'}`:' · 변화 없음'}
+    if(goal!==''){const g=goal-last[1];info+=better(g)>0?` · 목표까지 ${fmt(g)}`:' · 목표 달성'}
+    const v=d.slice(-6),ys=v.map(a=>a[1]),mn=Math.min(...ys),span=Math.max(...ys)-mn||1;
+    const pt=v.map((a,i)=>[30+i*(v.length>1?260/(v.length-1):0),80-(a[1]-mn)/span*55]);
+    svg=`<svg viewBox="0 0 320 110" width="100%" fill="var(--ink)" font-size="11" text-anchor="middle"><polyline fill="none" stroke="var(--track)" stroke-width="3" points="${pt.join(' ')}"/>${pt.map((q,i)=>`<circle cx="${q[0]}" cy="${q[1]}" r="4" fill="var(--track)"/><text x="${q[0]}" y="${q[1]-9}">${v[i][1]}</text><text x="${q[0]}" y="104">${+v[i][0].slice(5)}월</text>`).join('')}</svg>`}
+  return`<div class="card"><b>${esc(e.name)}</b><br><small>${info}</small>${svg}<label>목표 기록<input class="goal" type="number" step="any" data-id="${e.id}" value="${esc(goal)}"></label></div>`}).join('')||'<p class="card">월말테스트에서 종목을 먼저 추가해 주세요.</p>')}
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.classList.contains('why'))setAtt('m_'+t.dataset.id,t.value.trim());
+  if(t.classList.contains('goal')){const x=db.students.find(y=>y.id===sel);if(!x)return;x.goals={...x.goals,[t.dataset.id]:t.value};putStudent(x);save()}});
 function render(){
   $('nav').innerHTML='<button data-a="close">✕ 닫기</button>'+['요일별 출석부','학생','전체 출석부','월말테스트'].map(t=>`<button data-a="tab" data-v="${t}" class="${t===tab?'on':''}">${t==='학생'?'학생정보':t}</button>`).join('');
   let h=warn?`<p class="card">${warn}</p>`:'';
@@ -94,10 +127,12 @@ function render(){
     const cur=new Date(date+'T00:00').getDay(),rec=db.att[date]||{};
     const filter=chips(),list=byCls(inCls().filter(x=>x.days.includes(cur)));
     h+=form({days:[]});    h+=`<div class="row">${[1,2,3,4,5,6,0].map(i=>`<button data-a="wd" data-v="${i}" class="${i===cur?'on':''}">${DAYS[i]}</button>`).join('')}</div><label>날짜<input type="date" id="date" value="${date}"></label><p></p>${filter}<p><b>${DAYS[cur]}요일 ${list.length}명</b><br><small>${counts(list.map(x=>rec[x.id]))}, 미체크 ${list.filter(x=>!rec[x.id]).length}</small></p>`;
+    if(list.length)h+='<button data-a="all" class="on">미체크 전원 출석</button>';
     let last=null;
     for(const x of list){if((x.cls||'')!==last){last=x.cls||'';h+=head(last)}
-      h+=`<div class="card"><b>${esc(x.name)}</b> <small>${esc(x.school)} ${esc(x.grade)}</small><div class="row st">${ST.map(y=>`<button data-a="mark" data-id="${x.id}" data-v="${y}" aria-pressed="${rec[x.id]===y}" class="${rec[x.id]===y?'on':''}">${y}</button>`).join('')}</div></div>`}
+      h+=`<div class="card"><b>${esc(x.name)}</b> <small>${esc(x.school)} ${esc(x.grade)}</small>${x.injury?`<br><small>⚠ 부상·통증: ${esc(x.injury)}</small>`:''}<div class="row st">${ST.map(y=>`<button data-a="mark" data-id="${x.id}" data-v="${y}" aria-pressed="${rec[x.id]===y}" class="${rec[x.id]===y?'on':''}">${y}</button>`).join('')}</div>${rec[x.id]&&rec[x.id]!=='출석'?`<input class="why" data-id="${x.id}" placeholder="사유 (예: 병원, 학교 행사)" value="${esc(rec['m_'+x.id])}">`:''}</div>`}
     if(!list.length)h+='<p class="card">이 요일에 나오는 학생이 없어요.</p>';
+    h+=`<div class="card"><b>보강 ${bos(date).length}명</b><input id="bo" list="names" placeholder="보강 온 학생 이름"><datalist id="names">${sorted().map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist><button data-a="addbo">추가</button><div class="row">${bos(date).map(([k,v])=>`<button data-a="delbo" data-id="${k}">${esc(v)} ✕</button>`).join('')}</div></div>`;
   }else if(tab==='전체 출석부'){
     const filter=chips(),list=byCls(inCls()),ds=dates();
     h+=monthInput()+'<p></p>'+filter;
@@ -105,7 +140,9 @@ function render(){
     else{let last=null,rows='';
       for(const x of list){if((x.cls||'')!==last){last=x.cls||'';rows+=`<tr><th colspan="${ds.length+1}">${esc(last)||'반 미지정'}</th></tr>`}
         rows+=`<tr><th><button data-a="open" data-id="${x.id}">${esc(x.name)}</button></th>${ds.map(d=>`<td>${(db.att[d][x.id]||'')[0]||'·'}</td>`).join('')}</tr>`}
-      h+=`<div class="scroll"><table><tr><th>이름</th>${ds.map(d=>`<td>${+d.slice(8)}일</td>`).join('')}</tr>${rows}</table></div><p><small>출=출석, 지=지각, 결=결석, 조=조퇴</small></p>`}
+      const bn=[...new Set(ds.flatMap(d=>bos(d).map(x=>x[1])))];
+      if(bn.length)rows+=`<tr><th colspan="${ds.length+1}">보강</th></tr>`+bn.map(n=>`<tr><th>${esc(n)}</th>${ds.map(d=>`<td>${bos(d).some(x=>x[1]===n)?'보':'·'}</td>`).join('')}</tr>`).join('');
+      h+=`<div class="scroll"><table><tr><th>이름</th>${ds.map(d=>`<td>${+d.slice(8)}일</td>`).join('')}</tr>${rows}</table></div><p><small>출=출석, 지=지각, 결=결석, 조=조퇴, 보=보강</small></p>`}
   }else if(tab==='반별 보기'){
     const filter=chips(),list=byCls(inCls());
     h+=filter+[...new Set(list.map(x=>x.cls||''))].map(c=>{const g=list.filter(x=>(x.cls||'')===c);return head(c)+simple(g)}).join('');
@@ -116,7 +153,8 @@ function render(){
     h+=testView();
   }else if(db.students.some(x=>x.id===sel)){
     const x=db.students.find(y=>y.id===sel),ds=dates().filter(d=>db.att[d][x.id]);
-    h+=`<button data-a="back">← 학생정보</button><div class="card"><b>${esc(x.name)}</b><br><small>${F.slice(1).map(([k,n])=>`${n}: ${esc(x[k])}`).join('<br>')}<br>요일: ${x.days.map(i=>DAYS[i]).join(' ')}</small><div class="row"><button data-a="edit" data-id="${x.id}">수정</button><button data-a="del" data-id="${x.id}">${ask===x.id?'한 번 더 누르면 삭제':'삭제'}</button></div></div>${monthInput()}<div class="card"><b>${counts(ds.map(d=>db.att[d][x.id]))}</b><br><small>${ds.map(d=>`${d} ${esc(db.att[d][x.id])}`).join('<br>')||'이 달의 기록이 없어요.'}</small></div>`;
+    h+=`<button data-a="back">← 학생정보</button><div class="card"><b>${esc(x.name)}</b><br><small>${F.slice(1).map(([k,n])=>`${n}: ${esc(x[k])}`).join('<br>')}<br>요일: ${x.days.map(i=>DAYS[i]).join(' ')}</small><div class="row"><button data-a="edit" data-id="${x.id}">수정</button><button data-a="del" data-id="${x.id}">${ask===x.id?'한 번 더 누르면 삭제':'삭제'}</button></div></div>${monthInput()}<div class="card"><b>${counts(ds.map(d=>db.att[d][x.id]))}</b><br><small>${ds.map(d=>`${d} ${esc(db.att[d][x.id])}${db.att[d][x.id]!=='출석'&&db.att[d]['m_'+x.id]?' ('+esc(db.att[d]['m_'+x.id])+')':''}`).join('<br>')||'이 달의 기록이 없어요.'}</small></div>`;
+    h+=progress(x);
   }else{
     const x=db.students.find(y=>y.id===edit)||{days:[]};
     h+=form(x);
@@ -131,7 +169,7 @@ function render(){
 let draft='',cloud=null,local=null,dirty=false;
 const DENY='저장하거나 볼 권한이 없거나 연결에 문제가 있어요. 허용된 구글 계정인지 확인해 주세요.';
 function fail(){warn=DENY;render()}
-function refresh(){const el=document.activeElement;if(!dirty&&!(el&&el.classList.contains('sc')))render()}
+function refresh(){const el=document.activeElement;if(!dirty&&!(el&&el.matches('.sc,.why,.goal')))render()}
 function putStudent(x){if(cloud)cloud.doc('students/'+x.id).set(x).catch(fail)}
 function upload(x){x.students.forEach(putStudent);(x.events||[]).forEach(v=>cloud.doc('events/'+v.id).set(v).catch(fail));Object.entries(x.tests||{}).forEach(([k,v])=>cloud.doc('tests/'+k).set(v).catch(fail));Object.entries(x.att).forEach(([d,m])=>cloud.doc('att/'+d).set(m).catch(fail))}
 // ▼ Firebase 콘솔에서 복사한 설정으로 바꾸세요
@@ -158,11 +196,17 @@ async function connect(){
     render();
   });
 }
-document.addEventListener('input',e=>{if(e.target.id.startsWith('f_'))dirty=true});
+document.addEventListener('input',e=>{if(e.target.id.startsWith('f_')||e.target.id==='bo')dirty=true});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const {a,v,id}=b.dataset;
   if(b.id==='menu'){$('nav').hidden=false;return}
+  if(a==='addbo'){const n=$('bo').value.trim();if(n)setAtt('bo'+Date.now(),n)}
+  if(a==='delbo')setAtt(id,'');
+  if(a==='png'){savePng();return}
+  if(a==='all'){const rec=db.att[date]||{},cur=new Date(date+'T00:00').getDay(),had=Object.keys(rec).length>0,m={};
+    inCls().filter(x=>x.days.includes(cur)&&!rec[x.id]).forEach(x=>m[x.id]='출석');
+    if(Object.keys(m).length){db.att[date]={...rec,...m};save();if(cloud){const ref=cloud.doc('att/'+date);(had?ref.update(m):ref.set(m)).catch(fail)}}}
   if(a==='close'){$('nav').hidden=true;return}
   if(a==='sub')sub=v;
   if(a==='ev')ev=id;
@@ -180,7 +224,7 @@ document.addEventListener('click',e=>{
   if(a==='mark'){const r=db.att[date]||(db.att[date]={});const had=!!db.att[date]&&Object.keys(r).length>0,val=r[id]===v?'':v;r[id]=val;save();
     if(cloud){const ref=cloud.doc('att/'+date);(had?ref.update({[id]:val}):ref.set({[id]:val})).catch(fail)}}
   if(a==='save'){
-    const s={id:edit||'s'+Date.now(),days:[...document.querySelectorAll('.day.on')].map(x=>+x.dataset.v)};
+    const s={...db.students.find(y=>y.id===edit),id:edit||'s'+Date.now(),days:[...document.querySelectorAll('.day.on')].map(x=>+x.dataset.v)};
     F.forEach(([k])=>s[k]=$('f_'+k).value.trim());
     if(!s.name||!s.days.length){$('msg').textContent='이름과 요일을 입력해 주세요.';return}
     const i=db.students.findIndex(x=>x.id===s.id);i<0?db.students.push(s):db.students[i]=s;edit=null;dirty=false;putStudent(s);save();
